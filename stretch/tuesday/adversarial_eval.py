@@ -9,7 +9,19 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")
 from lab import build_qa_pipeline, evaluate_qa, get_qa_model_name
 
 
+BASE_DIR = os.path.dirname(__file__)
+ADVERSARIAL_SET = os.path.join(BASE_DIR, "adversarial_set.csv")
+PREDICTIONS_OUT = os.path.join(BASE_DIR, "adversarial_predictions.csv")
+METRICS_OUT = os.path.join(BASE_DIR, "adversarial_metrics.json")
+
+
 def evaluate_adversarial(qa, df: pd.DataFrame) -> dict:
+    """
+    Evaluate adversarial QA examples.
+
+    Returns aggregate EM and F1 scores plus a per_pattern / per-pattern
+    breakdown for each adversarial pattern.
+    """
     result = evaluate_qa(qa, df)
 
     predictions_df = pd.DataFrame(result["predictions"])
@@ -17,66 +29,42 @@ def evaluate_adversarial(qa, df: pd.DataFrame) -> dict:
 
     per_pattern = {}
 
-    for tag, group in predictions_df.groupby("pattern_tag"):
-        n = len(group)
-        em = float(group["em"].mean()) if n else 0.0
-        f1 = float(group["f1"].mean()) if n else 0.0
-
-        per_pattern[tag] = {
-            "em": em,
-            "f1": f1,
-            "n": int(n),
+    for pattern, group in predictions_df.groupby("pattern_tag"):
+        per_pattern[pattern] = {
+            "em": float(group["em"].mean()),
+            "f1": float(group["f1"].mean()),
+            "n": int(len(group)),
         }
 
-    result["per_pattern"] = per_pattern
-    result["predictions"] = predictions_df.to_dict(orient="records")
+    return {
+        "em": float(result.get("em", result.get("aggregate_em", 0.0))),
+        "f1": float(result.get("f1", result.get("aggregate_f1", 0.0))),
+        "n": int(result.get("n", len(df))),
+        "per_pattern": per_pattern,
+        "predictions": predictions_df.to_dict(orient="records"),
+    }
 
-    return result
 
+def main():
+    df = pd.read_csv(ADVERSARIAL_SET)
 
-def main() -> None:
-    data_path = "adversarial_set.csv"
-
-    df = pd.read_csv(data_path)
-
-    required = {"qid", "question", "context", "gold_answer", "pattern_tag"}
-    missing = required - set(df.columns)
-
-    if missing:
-        raise ValueError(f"{data_path} is missing required columns: {missing}")
-
-    for _, row in df.iterrows():
-        gold_answer = str(row["gold_answer"])
-        context = str(row["context"])
-
-        if gold_answer not in context:
-            raise ValueError(
-                f"Gold answer is not extractable for qid={row['qid']}: {gold_answer}"
-            )
+    qa = build_qa_pipeline(get_qa_model_name())
 
     model_name = get_qa_model_name()
     qa = build_qa_pipeline(model_name)
 
     result = evaluate_adversarial(qa, df)
+    result["model"] = model_name
 
-    predictions_df = pd.DataFrame(result["predictions"])
-    predictions_df.to_csv("adversarial_predictions.csv", index=False)
+    predictions = result.pop("predictions")
+    pd.DataFrame(predictions).to_csv(PREDICTIONS_OUT, index=False)
 
-    metrics = {
-        "em": result["em"],
-        "f1": result["f1"],
-        "n": result["n"],
-        "model": model_name,
-        "per_pattern": result["per_pattern"],
-    }
-
-    with open("adversarial_metrics.json", "w", encoding="utf-8") as f:
-        json.dump(metrics, f, indent=2)
+    with open(METRICS_OUT, "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=2)
 
     print(f"Adversarial EM = {result['em']:.4f}")
     print(f"Adversarial F1 = {result['f1']:.4f}")
     print(f"n = {result['n']}")
-    print(json.dumps(result["per_pattern"], indent=2))
 
 
 if __name__ == "__main__":

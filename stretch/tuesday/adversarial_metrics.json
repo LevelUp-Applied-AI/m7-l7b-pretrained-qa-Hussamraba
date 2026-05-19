@@ -2,7 +2,6 @@
   "em": 0.9666666666666667,
   "f1": 0.98,
   "n": 30,
-  "model": "distilbert-base-cased-distilled-squad",
   "per_pattern": {
     "control-easy": {
       "em": 1.0,
@@ -24,5 +23,6 @@
       "f1": 0.9400000000000001,
       "n": 10
     }
-  }
+  },
+  "model": "distilbert-base-cased-distilled-squad"
 }
